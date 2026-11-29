@@ -21,6 +21,7 @@ import androidx.compose.material.icons.rounded.Cancel
 import androidx.compose.material.icons.rounded.CleaningServices
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.FileUpload
+import androidx.compose.material.icons.rounded.Lyrics
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.QueueMusic
@@ -69,6 +70,7 @@ fun QueueScreen(
   onPlay: (JobItem) -> Unit,
   onExport: (JobItem) -> Unit,
   onClearFinished: () -> Unit,
+  onViewLyrics: (JobItem) -> Unit = {},
 ) {
   var logsJob by remember { mutableStateOf<JobItem?>(null) }
 
@@ -234,6 +236,7 @@ fun QueueScreen(
           onPlay = { onPlay(job) },
           onExport = { onExport(job) },
           onShowLogs = { logsJob = job },
+          onViewLyrics = { onViewLyrics(job) },
         )
       }
     }
@@ -304,6 +307,7 @@ private fun JobLiquidCard(
   onPlay: () -> Unit,
   onExport: () -> Unit,
   onShowLogs: () -> Unit,
+  onViewLyrics: () -> Unit,
 ) {
   val statusColor = when (job.status) {
     "done" -> MaterialTheme.colorScheme.primary
@@ -448,13 +452,25 @@ private fun JobLiquidCard(
         verticalAlignment = Alignment.CenterVertically,
       ) {
         if (job.status == "done") {
-          if (job.verified != null && job.verified > 0) {
+          val metaTags = buildList {
+            if (job.verified != null && job.verified > 0) add("校验 ${job.verified.roundToInt()}s")
+            if (job.metadataWritten) add("标签已写")
+            if (job.lyricLines > 0) add("歌词 ${job.lyricLines}行")
+          }
+          if (metaTags.isNotEmpty()) {
             Text(
-              text = "时长校验通过 · ${job.verified.roundToInt()}s",
+              text = metaTags.joinToString(" · "),
               style = MaterialTheme.typography.labelSmall,
               color = MaterialTheme.colorScheme.primary,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
               modifier = Modifier.weight(1f),
             )
+          }
+          if (job.lyricUrl != null || job.mid.isNotBlank()) {
+            IconButton(onClick = onViewLyrics, modifier = Modifier.size(34.dp)) {
+              Icon(Icons.Rounded.Lyrics, contentDescription = "查看歌词", tint = MaterialTheme.colorScheme.tertiary, modifier = Modifier.size(18.dp))
+            }
           }
           LiquidGlassButton(
             onClick = onPlay,

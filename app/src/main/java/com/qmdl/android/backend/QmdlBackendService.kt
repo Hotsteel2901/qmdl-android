@@ -48,7 +48,7 @@ class QmdlBackendService : Service() {
     }
     val app = application as? QmdlApp
     if (app != null && !app.prefs.useRemoteBackend) {
-      app.backendManager.startLocal(app.prefs.quality.slug, app.prefs.mirror.slug)
+      app.backendManager.startLocal(app.prefs.quality.slug, app.prefs.mirror.slug, app.prefs.writeMetadata, app.prefs.downloadLyrics)
     }
     // START_NOT_STICKY prevents Android 12+ ForegroundServiceStartNotAllowedException on OS restart
     return START_NOT_STICKY

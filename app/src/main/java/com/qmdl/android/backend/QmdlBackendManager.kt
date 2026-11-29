@@ -73,16 +73,16 @@ class QmdlBackendManager(private val context: Context) {
     _status.value = BackendStatus.RemoteConnected(clean)
   }
 
-  fun startLocal(defaultQuality: String = "320", mirror: String = "auto") {
+  fun startLocal(defaultQuality: String = "320", mirror: String = "auto", writeMetadata: Boolean = true, downloadLyrics: Boolean = true) {
     scope.launch {
-      startLocalInternal(defaultQuality, mirror)
+      startLocalInternal(defaultQuality, mirror, writeMetadata, downloadLyrics)
     }
   }
 
-  fun restartLocal(defaultQuality: String = "320", mirror: String = "auto") {
+  fun restartLocal(defaultQuality: String = "320", mirror: String = "auto", writeMetadata: Boolean = true, downloadLyrics: Boolean = true) {
     scope.launch {
       stopLocalSync()
-      startLocalInternal(defaultQuality, mirror)
+      startLocalInternal(defaultQuality, mirror, writeMetadata, downloadLyrics)
     }
   }
 
@@ -110,7 +110,7 @@ class QmdlBackendManager(private val context: Context) {
     }
   }
 
-  private suspend fun startLocalInternal(defaultQuality: String, mirror: String) {
+  private suspend fun startLocalInternal(defaultQuality: String, mirror: String, writeMetadata: Boolean, downloadLyrics: Boolean) {
     synchronized(lock) {
       val cur = process
       if (cur != null && cur.isAlive) {
@@ -130,16 +130,18 @@ class QmdlBackendManager(private val context: Context) {
     try {
       val port = pickFreePort()
       val baseUrl = "http://127.0.0.1:$port"
-      val args = listOf(
-        bin.absolutePath,
-        "--mirror", mirror,
-        "--cookie-file", cookieFile.absolutePath,
-        "web",
-        "--bind", "127.0.0.1",
-        "--port", port.toString(),
-        "--out", musicDir.absolutePath,
-        "--quality", defaultQuality,
-      )
+      val args = buildList {
+        add(bin.absolutePath)
+        add("--mirror"); add(mirror)
+        add("--cookie-file"); add(cookieFile.absolutePath)
+        if (!writeMetadata) add("--no-metadata")
+        if (!downloadLyrics) add("--no-lyrics")
+        add("web")
+        add("--bind"); add("127.0.0.1")
+        add("--port"); add(port.toString())
+        add("--out"); add(musicDir.absolutePath)
+        add("--quality"); add(defaultQuality)
+      }
       appendLog("[cli] 启动内置后端: port=$port out=${musicDir.absolutePath}")
 
       val pb = ProcessBuilder(args)

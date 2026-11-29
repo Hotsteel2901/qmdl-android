@@ -35,6 +35,17 @@ enum class ThemeMode(val key: String, val label: String) {
   }
 }
 
+enum class LiquidGlassMode(val code: Int, val label: String) {
+  FULL(0, "完整折射"),
+  LITE(1, "轻量性能"),
+  OFF(2, "纯净平面");
+
+  companion object {
+    fun fromCode(code: Int): LiquidGlassMode =
+      entries.firstOrNull { it.code == code } ?: FULL
+  }
+}
+
 data class AuthInfo(
   val loggedIn: Boolean = false,
   val uin: String = "",
@@ -54,6 +65,8 @@ data class HealthInfo(
   val defaultQuality: String = "320",
   val mirror: String = "auto",
   val verify: Boolean = true,
+  val metadata: Boolean = true,
+  val lyrics: Boolean = true,
   val libraryCount: Int = 0,
 )
 
@@ -61,9 +74,14 @@ data class SongItem(
   val mid: String,
   val mediaMid: String,
   val name: String,
+  val subtitle: String = "",
   val artist: String,
   val album: String,
   val albumMid: String,
+  val releaseDate: String = "",
+  val year: Int? = null,
+  val trackNumber: Int? = null,
+  val discNumber: Int? = null,
   val coverUrl: String?,
   val remoteCoverUrl: String?,
   val duration: Long,
@@ -99,6 +117,22 @@ data class SearchResponse(
   val hasMore: Boolean,
 )
 
+data class LyricLine(
+  val timeMs: Long,
+  val time: String,
+  val text: String,
+  val trans: String? = null,
+)
+
+data class LyricData(
+  val mid: String = "",
+  val hasLyric: Boolean = false,
+  val hasTrans: Boolean = false,
+  val lineCount: Int = 0,
+  val lrc: String = "",
+  val lines: List<LyricLine> = emptyList(),
+)
+
 data class JobItem(
   val id: Long,
   val mid: String,
@@ -121,6 +155,10 @@ data class JobItem(
   val url: String?,
   val error: String?,
   val verified: Double?,
+  val metadataWritten: Boolean = false,
+  val lyricFileName: String? = null,
+  val lyricLines: Int = 0,
+  val lyricUrl: String? = null,
   val messages: List<String>,
   val elapsed: Double,
 ) {
@@ -165,6 +203,14 @@ data class LibraryFile(
   val name: String,
   val title: String,
   val artist: String,
+  val album: String = "",
+  val year: Int? = null,
+  val hasCover: Boolean = false,
+  val hasTags: Boolean = false,
+  val hasLyric: Boolean = false,
+  val lyricName: String? = null,
+  val lyricUrl: String? = null,
+  val lyricDownloadUrl: String? = null,
   val ext: String,
   val size: Long,
   val modifiedMs: Long,

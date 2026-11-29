@@ -34,6 +34,14 @@ class AppPreferences(context: Context) {
     get() = prefs.getBoolean("verify_duration", true)
     set(v) = prefs.edit().putBoolean("verify_duration", v).apply()
 
+  var writeMetadata: Boolean
+    get() = prefs.getBoolean("write_metadata", true)
+    set(v) = prefs.edit().putBoolean("write_metadata", v).apply()
+
+  var downloadLyrics: Boolean
+    get() = prefs.getBoolean("download_lyrics", true)
+    set(v) = prefs.edit().putBoolean("download_lyrics", v).apply()
+
   var themeMode: ThemeMode
     get() = ThemeMode.fromKey(prefs.getString("theme_mode", "system"))
     set(v) = prefs.edit().putString("theme_mode", v.key).apply()
@@ -41,6 +49,10 @@ class AppPreferences(context: Context) {
   var dynamicColor: Boolean
     get() = prefs.getBoolean("dynamic_color", true)
     set(v) = prefs.edit().putBoolean("dynamic_color", v).apply()
+
+  var liquidGlassMode: LiquidGlassMode
+    get() = LiquidGlassMode.fromCode(prefs.getInt("liquid_glass_mode", 0))
+    set(v) = prefs.edit().putInt("liquid_glass_mode", v.code).apply()
 
   var autoExportMediaStore: Boolean
     get() = prefs.getBoolean("auto_export_music", false)

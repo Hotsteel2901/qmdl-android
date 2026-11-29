@@ -43,6 +43,8 @@ class QmdlApiClient(
       defaultQuality = root.optString("default_quality", "320"),
       mirror = root.optString("mirror", "auto"),
       verify = root.optBoolean("verify", true),
+      metadata = root.optBoolean("metadata", true),
+      lyrics = root.optBoolean("lyrics", true),
       libraryCount = statsObj?.optInt("library", 0) ?: 0,
     )
   }
@@ -95,6 +97,20 @@ class QmdlApiClient(
     )
   }
 
+  suspend fun songLyric(baseUrl: String, mid: String): LyricData = withContext(Dispatchers.IO) {
+    val encoded = URLEncoder.encode(mid, "UTF-8")
+    parseLyric(getJson("$baseUrl/api/song/$encoded/lyric"))
+  }
+
+  suspend fun jobLyric(baseUrl: String, jobId: Long): LyricData = withContext(Dispatchers.IO) {
+    parseLyric(getJson("$baseUrl/api/jobs/$jobId/lyric?format=json"))
+  }
+
+  suspend fun libraryLyric(baseUrl: String, fileName: String): LyricData = withContext(Dispatchers.IO) {
+    val encoded = URLEncoder.encode(fileName, "UTF-8")
+    parseLyric(getJson("$baseUrl/api/library/lyric?name=$encoded&format=json"))
+  }
+
   suspend fun jobs(baseUrl: String): List<JobItem> = withContext(Dispatchers.IO) {
     val root = getJson("$baseUrl/api/jobs")
     val arr = root.optJSONArray("jobs") ?: JSONArray()
@@ -113,6 +129,8 @@ class QmdlApiClient(
     noPreview: Boolean,
     mirror: String,
     verify: Boolean,
+    metadata: Boolean = true,
+    lyrics: Boolean = true,
   ): List<Long> = withContext(Dispatchers.IO) {
     val songsArr = JSONArray()
     songs.forEach { s ->
@@ -132,6 +150,8 @@ class QmdlApiClient(
       put("no_preview", noPreview)
       put("mirror", mirror)
       put("verify", verify)
+      put("metadata", metadata)
+      put("lyrics", lyrics)
     }
     val root = postJson("$baseUrl/api/jobs", body)
     val ids = root.optJSONArray("ids") ?: JSONArray()
@@ -148,6 +168,8 @@ class QmdlApiClient(
     noPreview: Boolean,
     mirror: String,
     verify: Boolean,
+    metadata: Boolean = true,
+    lyrics: Boolean = true,
   ): List<Long> = withContext(Dispatchers.IO) {
     val body = JSONObject().apply {
       put("songs", JSONArray().put(midOrUrl))
@@ -156,6 +178,8 @@ class QmdlApiClient(
       put("no_preview", noPreview)
       put("mirror", mirror)
       put("verify", verify)
+      put("metadata", metadata)
+      put("lyrics", lyrics)
     }
     val root = postJson("$baseUrl/api/jobs", body)
     val ids = root.optJSONArray("ids") ?: JSONArray()
@@ -191,6 +215,14 @@ class QmdlApiClient(
             name = o.optString("name", ""),
             title = o.optString("title", ""),
             artist = o.optString("artist", ""),
+            album = o.optString("album", ""),
+            year = if (o.isNull("year")) null else o.optInt("year").takeIf { it > 0 },
+            hasCover = o.optBoolean("has_cover", false),
+            hasTags = o.optBoolean("has_tags", false),
+            hasLyric = o.optBoolean("has_lyric", false),
+            lyricName = o.optNullableString("lyric_name"),
+            lyricUrl = o.optNullableString("lyric_url"),
+            lyricDownloadUrl = o.optNullableString("lyric_download_url"),
             ext = o.optString("ext", ""),
             size = o.optLong("size", 0L),
             modifiedMs = o.optLong("modified_ms", 0L),
@@ -218,6 +250,8 @@ class QmdlApiClient(
     defaultQuality: String? = null,
     mirror: String? = null,
     verify: Boolean? = null,
+    metadata: Boolean? = null,
+    lyrics: Boolean? = null,
     bridge: String? = null,
     updateBridge: Boolean = false,
   ) = withContext(Dispatchers.IO) {
@@ -226,6 +260,8 @@ class QmdlApiClient(
       if (defaultQuality != null) put("default_quality", defaultQuality)
       if (mirror != null) put("mirror", mirror)
       if (verify != null) put("verify", verify)
+      if (metadata != null) put("metadata", metadata)
+      if (lyrics != null) put("lyrics", lyrics)
       if (updateBridge) {
         if (bridge.isNullOrBlank()) put("bridge", JSONObject.NULL)
         else put("bridge", bridge.trim())
@@ -324,9 +360,14 @@ class QmdlApiClient(
       mid = o.optString("songmid", o.optString("mid", "")),
       mediaMid = o.optString("media_mid", ""),
       name = o.optString("name", ""),
+      subtitle = o.optString("subtitle", ""),
       artist = o.optString("artist", ""),
       album = o.optString("album", ""),
       albumMid = o.optString("album_mid", ""),
+      releaseDate = o.optString("release_date", ""),
+      year = if (o.isNull("year")) null else o.optInt("year").takeIf { it > 0 },
+      trackNumber = if (o.isNull("track_number")) null else o.optInt("track_number").takeIf { it > 0 },
+      discNumber = if (o.isNull("disc_number")) null else o.optInt("disc_number").takeIf { it > 0 },
       coverUrl = o.optNullableString("cover_url"),
       remoteCoverUrl = o.optNullableString("remote_cover_url"),
       duration = o.optLong("duration", 0L),
@@ -359,9 +400,38 @@ class QmdlApiClient(
       url = o.optNullableString("url"),
       error = o.optNullableString("error"),
       verified = if (o.isNull("verified")) null else o.optDouble("verified"),
+      metadataWritten = o.optBoolean("metadata_written", false),
+      lyricFileName = o.optNullableString("lyric_file_name"),
+      lyricLines = o.optInt("lyric_lines", 0),
+      lyricUrl = o.optNullableString("lyric_url"),
       messages = o.optJSONArray("messages").toStringList(),
       elapsed = o.optDouble("elapsed", 0.0),
     )
+
+    internal fun parseLyric(o: JSONObject): LyricData {
+      val arr = o.optJSONArray("lines") ?: JSONArray()
+      val lines = buildList(arr.length()) {
+        for (i in 0 until arr.length()) {
+          val lo = arr.getJSONObject(i)
+          add(
+            LyricLine(
+              timeMs = lo.optLong("time_ms", 0L),
+              time = lo.optString("time", ""),
+              text = lo.optString("text", ""),
+              trans = lo.optNullableString("trans"),
+            ),
+          )
+        }
+      }
+      return LyricData(
+        mid = o.optString("mid", ""),
+        hasLyric = o.optBoolean("has_lyric", lines.isNotEmpty()),
+        hasTrans = o.optBoolean("has_trans", false),
+        lineCount = o.optInt("line_count", lines.size),
+        lrc = o.optString("lrc", ""),
+        lines = lines,
+      )
+    }
 
     private fun JSONObject.optNullableString(key: String): String? =
       if (isNull(key)) null else optString(key).takeIf { it.isNotEmpty() }

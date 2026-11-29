@@ -25,6 +25,7 @@ import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.Logout
 import androidx.compose.material.icons.rounded.Palette
@@ -53,6 +54,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.qmdl.android.backend.BackendStatus
+import com.qmdl.android.data.LiquidGlassMode
 import com.qmdl.android.data.MirrorOption
 import com.qmdl.android.data.QualityOption
 import com.qmdl.android.data.ThemeMode
@@ -81,10 +83,13 @@ fun SettingsScreen(
   onPreviewOnlyChange: (Boolean) -> Unit,
   onFallbackChange: (Boolean) -> Unit,
   onVerifyChange: (Boolean) -> Unit,
+  onWriteMetadataChange: (Boolean) -> Unit = {},
+  onDownloadLyricsChange: (Boolean) -> Unit = {},
   onBridgeSave: (String) -> Unit,
   onAutoExportChange: (Boolean) -> Unit,
   onThemeChange: (ThemeMode) -> Unit,
   onDynamicColorChange: (Boolean) -> Unit,
+  onLiquidGlassModeChange: (LiquidGlassMode) -> Unit = {},
   onUseLocal: () -> Unit,
   onUseRemote: (String) -> Unit,
   onRestartLocal: () -> Unit,
@@ -94,6 +99,7 @@ fun SettingsScreen(
   var bridgeInput by remember(state.health?.bridge) { mutableStateOf(state.health?.bridge.orEmpty()) }
   var remoteInput by remember(state.remoteUrl) { mutableStateOf(state.remoteUrl) }
   var showLogs by remember { mutableStateOf(false) }
+  var showAbout by remember { mutableStateOf(false) }
   val isDark = LocalLiquidDark.current
 
   DisposableEffect(Unit) {
@@ -333,6 +339,18 @@ fun SettingsScreen(
             onCheckedChange = onAutoExportChange,
           )
           SettingsToggleRow(
+            title = "写入歌曲元数据与封面",
+            subtitle = "自动为 MP3/FLAC 写入标题、歌手、专辑、年份、高清封面与内嵌歌词标签",
+            checked = state.writeMetadata,
+            onCheckedChange = onWriteMetadataChange,
+          )
+          SettingsToggleRow(
+            title = "同时下载逐行歌词 (.lrc)",
+            subtitle = "自动获取带时间戳与双语翻译的逐行歌词，播放器内支持实时滚动跟随",
+            checked = state.downloadLyrics,
+            onCheckedChange = onDownloadLyricsChange,
+          )
+          SettingsToggleRow(
             title = "校验音频完整时长",
             subtitle = "下载完成后自动核对文件时长，防止截断残缺",
             checked = state.verifyDuration,
@@ -397,6 +415,18 @@ fun SettingsScreen(
                 selected = state.themeMode == mode,
                 onClick = { onThemeChange(mode) },
               )
+            }
+          }
+          Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text("液态玻璃性能档位", style = MaterialTheme.typography.labelLarge)
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+              items(LiquidGlassMode.entries) { mode ->
+                LiquidGlassChip(
+                  label = mode.label,
+                  selected = state.liquidGlassMode == mode,
+                  onClick = { onLiquidGlassModeChange(mode) },
+                )
+              }
             }
           }
           SettingsToggleRow(
@@ -526,6 +556,29 @@ fun SettingsScreen(
         }
       }
     }
+
+    // 5. About Card
+    item {
+      LiquidGlassCard(
+        modifier = Modifier.fillMaxWidth(),
+        cornerRadius = 26.dp,
+        onClick = { showAbout = true },
+        contentPadding = PaddingValues(16.dp),
+      ) {
+        SettingsSectionHeader(
+          icon = Icons.Rounded.Info,
+          title = "关于 QMDL Android",
+          subtitle = "v${com.qmdl.android.BuildConfig.VERSION_NAME} · Hotsteel2901@github · 点击查看开发者与开源信息",
+        )
+      }
+    }
+  }
+
+  if (showAbout) {
+    AboutSheet(
+      backendVersion = state.health?.version,
+      onDismiss = { showAbout = false },
+    )
   }
 }
 

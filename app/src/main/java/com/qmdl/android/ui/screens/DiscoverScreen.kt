@@ -36,6 +36,7 @@ import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.Lyrics
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Search
@@ -85,6 +86,7 @@ fun DiscoverScreen(
   onDismissResolve: () -> Unit,
   onPlayResolved: () -> Unit,
   onOpenAccount: () -> Unit,
+  onViewLyrics: (SongItem) -> Unit = {},
 ) {
   val context = LocalContext.current
   val keyboard = LocalSoftwareKeyboardController.current
@@ -461,6 +463,7 @@ fun DiscoverScreen(
                 text = buildString {
                   append(song.artist.ifBlank { "未知歌手" })
                   if (song.album.isNotBlank()) append(" · ${song.album}")
+                  if (song.year != null) append(" (${song.year})")
                 },
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -503,7 +506,15 @@ fun DiscoverScreen(
               }
             }
 
-            IconButton(onClick = { onResolve(song) }, modifier = Modifier.size(36.dp)) {
+            IconButton(onClick = { onViewLyrics(song) }, modifier = Modifier.size(34.dp)) {
+              Icon(
+                Icons.Rounded.Lyrics,
+                contentDescription = "查看歌词",
+                tint = MaterialTheme.colorScheme.tertiary,
+                modifier = Modifier.size(19.dp),
+              )
+            }
+            IconButton(onClick = { onResolve(song) }, modifier = Modifier.size(34.dp)) {
               Icon(
                 Icons.Rounded.Headphones,
                 contentDescription = "解析试听",

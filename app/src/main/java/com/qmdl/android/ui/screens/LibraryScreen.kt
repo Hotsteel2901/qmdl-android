@@ -22,6 +22,7 @@ import androidx.compose.material.icons.rounded.Clear
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.FileUpload
 import androidx.compose.material.icons.rounded.LibraryMusic
+import androidx.compose.material.icons.rounded.Lyrics
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
@@ -61,6 +62,7 @@ fun LibraryScreen(
   onPlayAt: (List<LibraryFile>, Int) -> Unit,
   onExport: (LibraryFile) -> Unit,
   onDelete: (LibraryFile) -> Unit,
+  onViewLyrics: (LibraryFile) -> Unit = {},
 ) {
   var filter by remember { mutableStateOf("") }
   var formatFilter by remember { mutableStateOf("all") }
@@ -69,6 +71,7 @@ fun LibraryScreen(
 
   val flacCount = remember(state.library) { state.library.count { it.ext.equals("flac", true) } }
   val mp3Count = remember(state.library) { state.library.count { !it.ext.equals("flac", true) } }
+  val lyricCount = remember(state.library) { state.library.count { it.hasLyric } }
 
   val filtered = remember(state.library, filter, formatFilter) {
     val q = filter.trim().lowercase()
@@ -76,6 +79,7 @@ fun LibraryScreen(
       val fmtOk = when (formatFilter) {
         "flac" -> f.ext.equals("flac", true)
         "mp3" -> !f.ext.equals("flac", true)
+        "lyric" -> f.hasLyric
         else -> true
       }
       val qOk = q.isEmpty() ||
@@ -181,6 +185,15 @@ fun LibraryScreen(
               selected = formatFilter == "mp3",
               onClick = { formatFilter = "mp3" },
             )
+          }
+          if (lyricCount > 0) {
+            item {
+              LiquidGlassChip(
+                label = "含歌词 ($lyricCount)",
+                selected = formatFilter == "lyric",
+                onClick = { formatFilter = "lyric" },
+              )
+            }
           }
         }
       }
@@ -293,7 +306,14 @@ fun LibraryScreen(
                 }
               }
               Text(
-                text = "${file.artist.ifBlank { "未知歌手" }} · ${formatBytes(file.size)}",
+                text = buildString {
+                  append(file.artist.ifBlank { "未知歌手" })
+                  if (file.album.isNotBlank()) append(" · ${file.album}")
+                  if (file.year != null) append(" (${file.year})")
+                  append(" · ${formatBytes(file.size)}")
+                  if (file.hasTags) append(" · 标签")
+                  if (file.hasLyric) append(" · 歌词")
+                },
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
@@ -309,7 +329,12 @@ fun LibraryScreen(
             ) {
               Icon(Icons.Rounded.PlayArrow, contentDescription = "播放", tint = Color.White, modifier = Modifier.size(18.dp))
             }
-            IconButton(onClick = { onExport(file) }, modifier = Modifier.size(36.dp)) {
+            if (file.hasLyric) {
+              IconButton(onClick = { onViewLyrics(file) }, modifier = Modifier.size(34.dp)) {
+                Icon(Icons.Rounded.Lyrics, contentDescription = "查看歌词", tint = MaterialTheme.colorScheme.tertiary, modifier = Modifier.size(18.dp))
+              }
+            }
+            IconButton(onClick = { onExport(file) }, modifier = Modifier.size(34.dp)) {
               Icon(Icons.Rounded.FileUpload, contentDescription = "导出到系统音乐")
             }
             IconButton(onClick = { pendingDelete = file }, modifier = Modifier.size(36.dp)) {

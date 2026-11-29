@@ -116,6 +116,8 @@ val LocalLiquidBackdrop = staticCompositionLocalOf<Backdrop> {
 
 val LocalLiquidDark = staticCompositionLocalOf { false }
 
+val LocalLiquidGlassMode = staticCompositionLocalOf { com.qmdl.android.data.LiquidGlassMode.FULL }
+
 internal val LocalLiquidBottomTabScale = staticCompositionLocalOf { { 1f } }
 
 /**
@@ -197,23 +199,34 @@ fun LiquidGlassCard(
   content: @Composable ColumnScope.() -> Unit,
 ) {
   val isDark = LocalLiquidDark.current
-  val surfaceColor = if (isDark) Color(0xFF151E24).copy(alpha = 0.44f) else Color.White.copy(alpha = 0.48f)
+  val mode = LocalLiquidGlassMode.current
+  val surfaceColor = if (isDark) Color(0xFF151E24).copy(alpha = if (mode == com.qmdl.android.data.LiquidGlassMode.OFF) 0.90f else 0.44f)
+    else Color.White.copy(alpha = if (mode == com.qmdl.android.data.LiquidGlassMode.OFF) 0.92f else 0.48f)
   val borderColor = if (isDark) Color.White.copy(alpha = 0.14f) else Color.White.copy(alpha = 0.65f)
 
-  Column(
-    modifier = modifier
+  val glassMod = if (mode == com.qmdl.android.data.LiquidGlassMode.OFF) {
+    val bg = if (tint.isSpecified) tint.copy(alpha = if (isDark) 0.24f else 0.15f) else surfaceColor
+    Modifier
+      .clip(RoundedCornerShape(cornerRadius))
+      .background(bg)
+      .border(0.75.dp, borderColor, RoundedCornerShape(cornerRadius))
+  } else {
+    Modifier
       .drawBackdrop(
         backdrop = backdrop,
         shape = { RoundedRectangle(cornerRadius) },
         effects = {
           vibrancy()
-          blur(blurRadius.toPx())
-          lens(refractionHeight.toPx(), refractionAmount.toPx())
+          val bPx = if (mode == com.qmdl.android.data.LiquidGlassMode.LITE) blurRadius.toPx() * 0.6f else blurRadius.toPx()
+          blur(bPx)
+          if (mode == com.qmdl.android.data.LiquidGlassMode.FULL) {
+            lens(refractionHeight.toPx(), refractionAmount.toPx())
+          }
         },
         highlight = { Highlight.Default.copy(alpha = if (isDark) 0.55f else 0.85f) },
         shadow = {
           Shadow(
-            radius = 12.dp,
+            radius = if (mode == com.qmdl.android.data.LiquidGlassMode.FULL) 12.dp else 6.dp,
             color = Color.Black.copy(alpha = if (isDark) 0.26f else 0.08f),
           )
         },
@@ -225,6 +238,11 @@ fun LiquidGlassCard(
         },
       )
       .border(0.75.dp, borderColor, RoundedCornerShape(cornerRadius))
+  }
+
+  Column(
+    modifier = modifier
+      .then(glassMod)
       .then(
         if (onClick != null) {
           Modifier.clickable(onClick = onClick)

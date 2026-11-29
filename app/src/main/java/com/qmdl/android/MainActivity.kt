@@ -65,8 +65,10 @@ import com.qmdl.android.ui.liquid.LiquidGlassButton
 import com.qmdl.android.ui.liquid.LiquidGlassCard
 import com.qmdl.android.ui.liquid.LocalLiquidBackdrop
 import com.qmdl.android.ui.liquid.LocalLiquidDark
+import com.qmdl.android.ui.liquid.LocalLiquidGlassMode
 import com.qmdl.android.ui.screens.DiscoverScreen
 import com.qmdl.android.ui.screens.ExpandedPlayerSheet
+import com.qmdl.android.ui.screens.LyricViewerSheet
 import com.qmdl.android.ui.screens.LibraryScreen
 import com.qmdl.android.ui.screens.MiniPlayerDock
 import com.qmdl.android.ui.screens.QueueScreen
@@ -167,7 +169,7 @@ private fun QmdlRoot(
     )
 
     // Layer 2: Scrolling page content (also captured by chromeBackdrop so floating bottom bar & mini-player refract live content)
-    CompositionLocalProvider(LocalLiquidBackdrop provides ambientBackdrop) {
+    CompositionLocalProvider(LocalLiquidBackdrop provides ambientBackdrop, LocalLiquidGlassMode provides ui.liquidGlassMode) {
       Box(
         modifier = Modifier
           .fillMaxSize()
@@ -188,6 +190,7 @@ private fun QmdlRoot(
             onDismissResolve = vm::dismissResolve,
             onPlayResolved = { ui.resolveResult?.let(vm::playResolved) },
             onOpenAccount = { currentTab = 3 },
+            onViewLyrics = vm::openSongLyrics,
           )
           1 -> QueueScreen(
             state = ui,
@@ -199,6 +202,7 @@ private fun QmdlRoot(
             onPlay = vm::playJob,
             onExport = vm::exportJobToMusic,
             onClearFinished = vm::clearFinishedJobs,
+            onViewLyrics = vm::openJobLyrics,
           )
           2 -> LibraryScreen(
             state = ui,
@@ -206,6 +210,7 @@ private fun QmdlRoot(
             onPlayAt = vm::playLibrary,
             onExport = vm::exportLibraryFileToMusic,
             onDelete = vm::deleteLibraryFile,
+            onViewLyrics = vm::openLibraryLyrics,
           )
           3 -> SettingsScreen(
             state = ui,
@@ -222,10 +227,13 @@ private fun QmdlRoot(
             onPreviewOnlyChange = vm::setPreviewOnly,
             onFallbackChange = vm::setFallbackPreview,
             onVerifyChange = vm::setVerifyDuration,
+            onWriteMetadataChange = vm::setWriteMetadata,
+            onDownloadLyricsChange = vm::setDownloadLyrics,
             onBridgeSave = vm::setBridgeUrl,
             onAutoExportChange = vm::setAutoExportMediaStore,
             onThemeChange = vm::setThemeMode,
             onDynamicColorChange = vm::setDynamicColor,
+            onLiquidGlassModeChange = vm::setLiquidGlassMode,
             onUseLocal = vm::switchToLocalBackend,
             onUseRemote = vm::switchToRemoteBackend,
             onRestartLocal = vm::restartLocalBackend,
@@ -235,7 +243,7 @@ private fun QmdlRoot(
     }
 
     // Layer 3: Floating Liquid Glass Bottom Chrome (Snackbar + Batch FAB + MiniPlayer + Draggable Glass Tab Bar)
-    CompositionLocalProvider(LocalLiquidBackdrop provides chromeBackdrop) {
+    CompositionLocalProvider(LocalLiquidBackdrop provides chromeBackdrop, LocalLiquidGlassMode provides ui.liquidGlassMode) {
       Column(
         modifier = Modifier
           .align(Alignment.BottomCenter)
@@ -358,10 +366,25 @@ private fun QmdlRoot(
     }
   }
 
+  if (ui.lyricSheetTitle != null) {
+    CompositionLocalProvider(LocalLiquidBackdrop provides chromeBackdrop, LocalLiquidGlassMode provides ui.liquidGlassMode) {
+      LyricViewerSheet(
+        title = ui.lyricSheetTitle,
+        subtitle = ui.lyricSheetSubtitle,
+        data = ui.lyricSheetData,
+        loading = ui.lyricSheetLoading,
+        error = ui.lyricSheetError,
+        onDismiss = vm::dismissLyricSheet,
+      )
+    }
+  }
+
   if (showExpandedPlayer && playerState.current != null) {
-    CompositionLocalProvider(LocalLiquidBackdrop provides chromeBackdrop) {
+    CompositionLocalProvider(LocalLiquidBackdrop provides chromeBackdrop, LocalLiquidGlassMode provides ui.liquidGlassMode) {
       ExpandedPlayerSheet(
         playerState = playerState,
+        lyrics = ui.playerLyrics,
+        lyricsLoading = ui.playerLyricsLoading,
         onDismiss = { showExpandedPlayer = false },
         onTogglePlay = { vm.player.togglePlayPause() },
         onPrev = { vm.player.previous() },
