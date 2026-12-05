@@ -13,6 +13,7 @@ import com.qmdl.android.data.LoginStatus
 import com.qmdl.android.data.LyricData
 import com.qmdl.android.data.MediaStoreExporter
 import com.qmdl.android.data.MirrorOption
+import com.qmdl.android.data.MusicSource
 import com.qmdl.android.data.QualityOption
 import com.qmdl.android.data.ResolveResult
 import com.qmdl.android.data.SongItem
@@ -50,6 +51,7 @@ data class MainUiState(
   val library: List<LibraryFile> = emptyList(),
   val libraryTotalSize: Long = 0L,
   val libraryLoading: Boolean = false,
+  val musicSource: MusicSource = MusicSource.QQ,
   val quality: QualityOption = QualityOption.MP3_320,
   val mirror: MirrorOption = MirrorOption.AUTO,
   val previewOnly: Boolean = false,
@@ -63,6 +65,8 @@ data class MainUiState(
   val dynamicColor: Boolean = true,
   val liquidGlassMode: LiquidGlassMode = LiquidGlassMode.FULL,
   val autoExportMediaStore: Boolean = false,
+  val exportWithLyrics: Boolean = true,
+  val verifyingAuth: Boolean = false,
   val resolvingSong: SongItem? = null,
   val resolvingLoading: Boolean = false,
   val resolveResult: ResolveResult? = null,
@@ -71,6 +75,9 @@ data class MainUiState(
   val playerLyricsLoading: Boolean = false,
   val lyricSheetTitle: String? = null,
   val lyricSheetSubtitle: String = "",
+  val lyricSheetMid: String? = null,
+  val lyricSheetPlatform: String = "qq",
+  val lyricSheetSuggestedName: String = "",
   val lyricSheetData: LyricData? = null,
   val lyricSheetLoading: Boolean = false,
   val lyricSheetError: String? = null,
@@ -93,6 +100,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
   private val _ui = MutableStateFlow(
     MainUiState(
       searchHistory = prefs.searchHistory(),
+      musicSource = prefs.musicSource,
       quality = prefs.quality,
       mirror = prefs.mirror,
       previewOnly = prefs.previewOnly,
@@ -106,6 +114,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
       dynamicColor = prefs.dynamicColor,
       liquidGlassMode = prefs.liquidGlassMode,
       autoExportMediaStore = prefs.autoExportMediaStore,
+      exportWithLyrics = prefs.exportWithLyrics,
     ),
   )
   val ui: StateFlow<MainUiState> = _ui.asStateFlow()
@@ -162,7 +171,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
   fun search(queryOverride: String? = null, page: Int = 1) {
     val q = (queryOverride ?: _ui.value.query).trim()
     if (q.isEmpty()) {
-      notify("请输入歌名、歌手或 QQ 音乐链接")
+      notify("请输入歌名、歌手，或粘贴 QQ / 网易云歌曲链接")
       return
     }
     val url = _ui.value.baseUrl
@@ -171,18 +180,42 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
       return
     }
 
-    if (q.contains("/songDetail/") || q.contains("songmid=")) {
+    // Auto-switch platform if user pasted a Netease or QQ Music link
+    if (q.contains("music.163.com")) {
+      if (_ui.value.musicSource != MusicSource.NETEASE) {
+        prefs.musicSource = MusicSource.NETEASE
+        _ui.update { it.copy(musicSource = MusicSource.NETEASE) }
+      }
+    } else if (q.contains("y.qq.com")) {
+      if (_ui.value.musicSource != MusicSource.QQ) {
+        prefs.musicSource = MusicSource.QQ
+        _ui.update { it.copy(musicSource = MusicSource.QQ) }
+      }
+    }
+
+    val isDirectLink = q.contains("/songDetail/") || q.contains("songmid=") ||
+      (q.contains("music.163.com") && q.contains("id="))
+    if (isDirectLink) {
       val hist = prefs.pushSearchHistory(q)
       _ui.update { it.copy(query = q, searchHistory = hist) }
       viewModelScope.launch(coroutineErrorHandler) {
         runCatching {
           val st = _ui.value
+          val plat = if (q.contains("music.163.com")) "netease" else "qq"
           api.enqueueRaw(
-            url, q, st.quality.slug, st.previewOnly, !st.fallbackPreview,
-            st.mirror.slug, st.verifyDuration, st.writeMetadata, st.downloadLyrics,
+            baseUrl = url,
+            midOrUrl = q,
+            platform = plat,
+            quality = st.quality.slug,
+            preview = st.previewOnly,
+            noPreview = !st.fallbackPreview,
+            mirror = st.mirror.slug,
+            verify = st.verifyDuration,
+            metadata = st.writeMetadata,
+            lyrics = st.downloadLyrics,
           )
         }.onSuccess {
-          notify("检测到歌曲链接，已加入下载队列")
+          notify("检测到歌曲链接，已自动识别平台并加入队列")
           refreshJobs()
         }.onFailure {
           notify("入队失败: ${it.message}")
@@ -192,6 +225,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     val hist = prefs.pushSearchHistory(q)
+    val activeSource = _ui.value.musicSource
     _ui.update {
       it.copy(
         query = q,
@@ -203,7 +237,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
     viewModelScope.launch(coroutineErrorHandler) {
       runCatching {
-        api.search(url, q, limit = 25, page = page)
+        api.search(url, q, source = activeSource.slug, limit = 25, page = page)
       }.onSuccess { resp ->
         _ui.update {
           it.copy(
@@ -294,6 +328,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         api.resolveStream(
           baseUrl = url,
           mid = song.mid,
+          platform = song.platform,
           quality = st.quality.slug,
           preview = st.previewOnly,
           noPreview = !st.fallbackPreview,
@@ -316,17 +351,21 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
   fun openSongLyrics(song: SongItem) {
     val url = _ui.value.baseUrl
     if (url.isEmpty()) return
+    val suggested = if (song.artist.isNotBlank()) "${song.artist} - ${song.name}" else song.name
     _ui.update {
       it.copy(
         lyricSheetTitle = song.name,
         lyricSheetSubtitle = song.artist,
+        lyricSheetMid = song.mid,
+        lyricSheetPlatform = song.platform,
+        lyricSheetSuggestedName = suggested,
         lyricSheetData = null,
         lyricSheetLoading = true,
         lyricSheetError = null,
       )
     }
     viewModelScope.launch(coroutineErrorHandler) {
-      runCatching { api.songLyric(url, song.mid) }
+      runCatching { api.songLyric(url, song.mid, song.platform) }
         .onSuccess { data ->
           _ui.update { it.copy(lyricSheetLoading = false, lyricSheetData = data) }
         }
@@ -339,10 +378,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
   fun openJobLyrics(job: JobItem) {
     val url = _ui.value.baseUrl
     if (url.isEmpty()) return
+    val suggested = job.fileName?.substringBeforeLast('.')
+      ?: if (job.artist.isNotBlank()) "${job.artist} - ${job.name}" else job.name
     _ui.update {
       it.copy(
         lyricSheetTitle = job.name,
         lyricSheetSubtitle = job.artist,
+        lyricSheetMid = job.mid,
+        lyricSheetPlatform = job.platform,
+        lyricSheetSuggestedName = suggested,
         lyricSheetData = null,
         lyricSheetLoading = true,
         lyricSheetError = null,
@@ -350,7 +394,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
     viewModelScope.launch(coroutineErrorHandler) {
       runCatching { api.jobLyric(url, job.id) }
-        .recoverCatching { api.songLyric(url, job.mid) }
+        .recoverCatching { api.songLyric(url, job.mid, job.platform) }
         .onSuccess { data ->
           _ui.update { it.copy(lyricSheetLoading = false, lyricSheetData = data) }
         }
@@ -367,6 +411,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
       it.copy(
         lyricSheetTitle = file.title,
         lyricSheetSubtitle = file.artist.ifBlank { "本地曲库" },
+        lyricSheetMid = null,
+        lyricSheetPlatform = "qq",
+        lyricSheetSuggestedName = file.lyricName ?: file.name,
         lyricSheetData = null,
         lyricSheetLoading = true,
         lyricSheetError = null,
@@ -388,10 +435,60 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
       it.copy(
         lyricSheetTitle = null,
         lyricSheetSubtitle = "",
+        lyricSheetMid = null,
+        lyricSheetSuggestedName = "",
         lyricSheetData = null,
         lyricSheetLoading = false,
         lyricSheetError = null,
       )
+    }
+  }
+
+  /** 手动下载单曲 LRC 歌词：同时写入后端曲库目录并导出到系统 Music/QMDL */
+  fun downloadSongLyric(song: SongItem) {
+    val url = _ui.value.baseUrl
+    if (url.isEmpty()) return
+    val baseName = if (song.artist.isNotBlank()) "${song.artist} - ${song.name}" else song.name
+    viewModelScope.launch(coroutineErrorHandler) {
+      notify("正在下载 LRC 歌词：${song.name}…")
+      runCatching {
+        val data = api.songLyric(url, song.mid, song.platform)
+        if (!data.hasLyric || data.lrc.isBlank()) {
+          error("该曲目暂无可用歌词")
+        }
+        runCatching { api.saveRemoteLyric(url, song.mid, song.platform, baseName) }
+        MediaStoreExporter.exportLyricText(app, baseName, data.lrc)
+      }.onSuccess { dest ->
+        notify("LRC 歌词已下载：$dest")
+        refreshLibrary()
+      }.onFailure { e ->
+        notify("下载歌词失败: ${e.message}")
+      }
+    }
+  }
+
+  /** 将当前歌词弹窗中的 LRC 歌词手动保存并导出到系统 Music/QMDL */
+  fun downloadCurrentLyricSheet() {
+    val st = _ui.value
+    val data = st.lyricSheetData
+    if (data == null || !data.hasLyric || data.lrc.isBlank()) {
+      notify("当前没有可导出的 LRC 歌词")
+      return
+    }
+    val url = st.baseUrl
+    val baseName = st.lyricSheetSuggestedName.ifBlank { st.lyricSheetTitle ?: "lyrics" }
+    viewModelScope.launch(coroutineErrorHandler) {
+      runCatching {
+        if (url.isNotEmpty() && !st.lyricSheetMid.isNullOrBlank()) {
+          runCatching { api.saveRemoteLyric(url, st.lyricSheetMid, st.lyricSheetPlatform, baseName) }
+        }
+        MediaStoreExporter.exportLyricText(app, baseName, data.lrc)
+      }.onSuccess { dest ->
+        notify("LRC 歌词已导出：$dest")
+        if (url.isNotEmpty()) refreshLibrary()
+      }.onFailure { e ->
+        notify("导出歌词失败: ${e.message}")
+      }
     }
   }
 
@@ -552,34 +649,76 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
   }
 
-  fun exportLibraryFileToMusic(file: LibraryFile) {
+  fun exportLibraryFileToMusic(
+    file: LibraryFile,
+    includeLyrics: Boolean = _ui.value.exportWithLyrics,
+  ) {
     val url = _ui.value.baseUrl
     if (url.isEmpty()) return
     viewModelScope.launch(coroutineErrorHandler) {
-      notify("正在流式导出到系统音乐库…")
+      notify(if (includeLyrics) "正在导出音频与 LRC 歌词…" else "正在流式导出到系统音乐库…")
       runCatching {
-        api.streamTo(file.fullStreamUrl(url)) { input ->
+        val audioDest = api.streamTo(file.fullStreamUrl(url)) { input ->
           MediaStoreExporter.exportAudioStream(app, file.name, input)
         }
-      }.onSuccess { dest ->
-        notify("已导出：$dest")
+        var lrcExported = false
+        if (includeLyrics && file.hasLyric) {
+          val lrcData = runCatching { api.libraryLyric(url, file.lyricName ?: file.name) }.getOrNull()
+          if (lrcData != null && lrcData.lrc.isNotBlank()) {
+            runCatching { MediaStoreExporter.exportLyricText(app, file.name, lrcData.lrc) }
+              .onSuccess { lrcExported = true }
+          }
+        }
+        audioDest to lrcExported
+      }.onSuccess { (dest, lrcOk) ->
+        notify(if (lrcOk) "已导出音频与 .lrc 歌词：$dest" else "已导出：$dest")
       }.onFailure { e ->
         notify("导出失败: ${e.message}")
       }
     }
   }
 
-  fun exportJobToMusic(job: JobItem) {
+  fun exportLibraryLyricOnly(file: LibraryFile) {
+    val url = _ui.value.baseUrl
+    if (url.isEmpty()) return
+    viewModelScope.launch(coroutineErrorHandler) {
+      runCatching {
+        val lrcData = api.libraryLyric(url, file.lyricName ?: file.name)
+        if (!lrcData.hasLyric || lrcData.lrc.isBlank()) error("该音频暂无本地 LRC 歌词")
+        MediaStoreExporter.exportLyricText(app, file.name, lrcData.lrc)
+      }.onSuccess { dest ->
+        notify("已导出 LRC 歌词：$dest")
+      }.onFailure { e ->
+        notify("导出歌词失败: ${e.message}")
+      }
+    }
+  }
+
+  fun exportJobToMusic(
+    job: JobItem,
+    includeLyrics: Boolean = _ui.value.exportWithLyrics,
+  ) {
     val url = _ui.value.baseUrl
     val fileName = job.fileName ?: "${job.artist} - ${job.name}.mp3"
     if (url.isEmpty()) return
     viewModelScope.launch(coroutineErrorHandler) {
       runCatching {
-        api.streamTo("$url/api/jobs/${job.id}/file?download=1") { input ->
+        val audioDest = api.streamTo("$url/api/jobs/${job.id}/file?download=1") { input ->
           MediaStoreExporter.exportAudioStream(app, fileName, input)
         }
-      }.onSuccess { dest ->
-        notify("已导出到系统音乐：$dest")
+        var lrcExported = false
+        if (includeLyrics) {
+          val lrcData = runCatching { api.jobLyric(url, job.id) }
+            .recoverCatching { api.songLyric(url, job.mid, job.platform) }
+            .getOrNull()
+          if (lrcData != null && lrcData.hasLyric && lrcData.lrc.isNotBlank()) {
+            runCatching { MediaStoreExporter.exportLyricText(app, fileName, lrcData.lrc) }
+              .onSuccess { lrcExported = true }
+          }
+        }
+        audioDest to lrcExported
+      }.onSuccess { (dest, lrcOk) ->
+        notify(if (lrcOk) "已导出音频与 .lrc 歌词：$dest" else "已导出到系统音乐：$dest")
       }.onFailure { e ->
         notify("导出失败: ${e.message}")
       }
@@ -599,7 +738,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     )
     loadPlayerLyrics {
       runCatching { api.jobLyric(url, job.id) }
-        .getOrElse { api.songLyric(url, job.mid) }
+        .getOrElse { api.songLyric(url, job.mid, job.platform) }
     }
   }
 
@@ -634,7 +773,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
       ),
     )
     if (url.isNotEmpty() && res.song.mid.isNotBlank()) {
-      loadPlayerLyrics { api.songLyric(url, res.song.mid) }
+      loadPlayerLyrics { api.songLyric(url, res.song.mid, res.song.platform) }
     }
   }
 
@@ -671,8 +810,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val st = pollLoginOnce()
         if (st != null && !st.running) {
           if (st.success) {
-            notify("登录成功，Cookie 已保存")
-            refreshHealth()
+            notify("登录成功，正在在线校验会员状态…")
+            verifyAuthOnline(if (st.kind == "netease") "netease" else "qq")
           }
           break
         }
@@ -708,26 +847,50 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
   }
 
-  fun saveCookie(cookie: String) {
+  fun verifyAuthOnline(platform: String = "all") {
+    val url = _ui.value.baseUrl
+    if (url.isEmpty()) return
+    _ui.update { it.copy(verifyingAuth = true) }
+    viewModelScope.launch(coroutineErrorHandler) {
+      runCatching { api.verifyAuth(url, platform) }
+        .onSuccess { (qq, ne) ->
+          _ui.update { st ->
+            st.copy(
+              verifyingAuth = false,
+              health = st.health?.copy(auth = qq, neteaseAuth = ne),
+            )
+          }
+          notify("在线校验完成：${qq.displayName} | ${ne.displayName}")
+          refreshHealth()
+        }
+        .onFailure { e ->
+          _ui.update { it.copy(verifyingAuth = false) }
+          notify("在线校验失败: ${e.message}")
+        }
+    }
+  }
+
+  fun saveCookie(cookie: String, platform: String = "qq") {
     val url = _ui.value.baseUrl
     if (url.isEmpty()) return
     viewModelScope.launch(coroutineErrorHandler) {
-      runCatching { api.saveCookie(url, cookie) }
-        .onSuccess { auth ->
-          notify("Cookie 已生效（${auth.uin}）")
-          refreshHealth()
+      runCatching { api.saveCookie(url, cookie, platform) }
+        .onSuccess {
+          notify("Cookie 已保存，正在在线校验…")
+          verifyAuthOnline(platform)
         }
         .onFailure { e -> notify("保存失败: ${e.message}") }
     }
   }
 
-  fun logout() {
+  fun logout(platform: String = "qq") {
     val url = _ui.value.baseUrl
     if (url.isEmpty()) return
     viewModelScope.launch(coroutineErrorHandler) {
-      runCatching { api.logout(url) }
+      runCatching { api.logout(url, platform) }
         .onSuccess {
-          notify("已退出登录，恢复匿名模式")
+          val label = if (platform == "netease") "网易云" else "QQ 音乐"
+          notify("${label}已退出登录，恢复匿名模式")
           refreshHealth()
         }
         .onFailure { e -> notify("退出失败: ${e.message}") }
@@ -735,6 +898,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
   }
 
   // ---------- Settings ----------
+
+  fun setMusicSource(source: MusicSource) {
+    prefs.musicSource = source
+    _ui.update { it.copy(musicSource = source) }
+    syncBackendConfig()
+  }
 
   fun setQuality(q: QualityOption) {
     prefs.quality = q
@@ -811,6 +980,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     _ui.update { it.copy(autoExportMediaStore = enabled) }
   }
 
+  fun setExportWithLyrics(enabled: Boolean) {
+    prefs.exportWithLyrics = enabled
+    _ui.update { it.copy(exportWithLyrics = enabled) }
+  }
+
   fun switchToLocalBackend() {
     prefs.useRemoteBackend = false
     _ui.update { it.copy(useRemoteBackend = false) }
@@ -844,6 +1018,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
       runCatching {
         api.updateConfig(
           baseUrl = url,
+          defaultSource = st.musicSource.slug,
           defaultQuality = st.quality.slug,
           mirror = st.mirror.slug,
           verify = st.verifyDuration,

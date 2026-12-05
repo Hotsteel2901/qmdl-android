@@ -26,7 +26,9 @@ import androidx.compose.material.icons.rounded.Lyrics
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.foundation.clickable
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -60,13 +62,16 @@ fun LibraryScreen(
   state: MainUiState,
   onRefresh: () -> Unit,
   onPlayAt: (List<LibraryFile>, Int) -> Unit,
-  onExport: (LibraryFile) -> Unit,
+  onExport: (LibraryFile, Boolean) -> Unit,
+  onExportLyricOnly: (LibraryFile) -> Unit = {},
   onDelete: (LibraryFile) -> Unit,
   onViewLyrics: (LibraryFile) -> Unit = {},
 ) {
   var filter by remember { mutableStateOf("") }
   var formatFilter by remember { mutableStateOf("all") }
   var pendingDelete by remember { mutableStateOf<LibraryFile?>(null) }
+  var pendingExport by remember { mutableStateOf<LibraryFile?>(null) }
+  var exportIncludeLrc by remember(state.exportWithLyrics) { mutableStateOf(state.exportWithLyrics) }
   val isDark = LocalLiquidDark.current
 
   val flacCount = remember(state.library) { state.library.count { it.ext.equals("flac", true) } }
@@ -334,7 +339,13 @@ fun LibraryScreen(
                 Icon(Icons.Rounded.Lyrics, contentDescription = "查看歌词", tint = MaterialTheme.colorScheme.tertiary, modifier = Modifier.size(18.dp))
               }
             }
-            IconButton(onClick = { onExport(file) }, modifier = Modifier.size(34.dp)) {
+            IconButton(
+              onClick = {
+                exportIncludeLrc = state.exportWithLyrics
+                pendingExport = file
+              },
+              modifier = Modifier.size(34.dp),
+            ) {
               Icon(Icons.Rounded.FileUpload, contentDescription = "导出到系统音乐")
             }
             IconButton(onClick = { pendingDelete = file }, modifier = Modifier.size(36.dp)) {
@@ -348,6 +359,66 @@ fun LibraryScreen(
         }
       }
     }
+  }
+
+  pendingExport?.let { file ->
+    AlertDialog(
+      onDismissRequest = { pendingExport = null },
+      title = { Text("导出到系统音乐目录") },
+      text = {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+          Text(
+            text = "将「${file.title}」(${file.ext.uppercase()}) 导出至 Music/QMDL/",
+            style = MaterialTheme.typography.bodyMedium,
+          )
+          Row(
+            modifier = Modifier
+              .fillMaxWidth()
+              .clip(RoundedCornerShape(12.dp))
+              .clickable(enabled = file.hasLyric) { exportIncludeLrc = !exportIncludeLrc }
+              .padding(vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+          ) {
+            Checkbox(
+              checked = file.hasLyric && exportIncludeLrc,
+              onCheckedChange = { if (file.hasLyric) exportIncludeLrc = it },
+              enabled = file.hasLyric,
+            )
+            Column(modifier = Modifier.weight(1f)) {
+              Text("一并导出 LRC 歌词 (.lrc)", style = MaterialTheme.typography.bodyMedium)
+              Text(
+                text = if (file.hasLyric) "检测到同目录 .lrc，将随音频一同写入 Music/QMDL/"
+                else "该音频暂无本地 .lrc 歌词文件",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+              )
+            }
+          }
+        }
+      },
+      confirmButton = {
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+          if (file.hasLyric) {
+            TextButton(
+              onClick = {
+                onExportLyricOnly(file)
+                pendingExport = null
+              },
+            ) { Text("仅导出 LRC") }
+          }
+          TextButton(
+            onClick = {
+              onExport(file, file.hasLyric && exportIncludeLrc)
+              pendingExport = null
+            },
+          ) { Text("确认导出") }
+        }
+      },
+      dismissButton = {
+        TextButton(onClick = { pendingExport = null }) { Text("取消") }
+      },
+    )
   }
 
   pendingDelete?.let { file ->

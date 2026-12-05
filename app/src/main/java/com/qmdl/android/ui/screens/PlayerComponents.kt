@@ -25,6 +25,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Lyrics
 import androidx.compose.material.icons.rounded.MusicNote
@@ -462,6 +463,7 @@ fun LyricViewerSheet(
   loading: Boolean,
   error: String?,
   onDismiss: () -> Unit,
+  onDownloadLrc: () -> Unit = {},
 ) {
   val context = LocalContext.current
   val isDark = LocalLiquidDark.current
@@ -555,19 +557,31 @@ fun LyricViewerSheet(
             }
           }
 
-          LiquidGlassButton(
-            onClick = {
-              val cm = context.getSystemService(ClipboardManager::class.java)
-              if (cm != null && data.lrc.isNotBlank()) {
-                cm.setPrimaryClip(ClipData.newPlainText("qmdl_lrc", data.lrc))
-                Toast.makeText(context, "LRC 逐行歌词已复制到剪贴板", Toast.LENGTH_SHORT).show()
-              }
-            },
-            tint = MaterialTheme.colorScheme.primary,
+          Row(
             modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
           ) {
-            Icon(Icons.Rounded.ContentCopy, null, tint = Color.White, modifier = Modifier.size(17.dp))
-            Text("复制完整 LRC 歌词", color = Color.White, style = MaterialTheme.typography.labelLarge)
+            LiquidGlassButton(
+              onClick = {
+                val cm = context.getSystemService(ClipboardManager::class.java)
+                if (cm != null && data.lrc.isNotBlank()) {
+                  cm.setPrimaryClip(ClipData.newPlainText("qmdl_lrc", data.lrc))
+                  Toast.makeText(context, "LRC 逐行歌词已复制到剪贴板", Toast.LENGTH_SHORT).show()
+                }
+              },
+              modifier = Modifier.weight(1f),
+            ) {
+              Icon(Icons.Rounded.ContentCopy, null, modifier = Modifier.size(17.dp))
+              Text("复制 LRC", style = MaterialTheme.typography.labelLarge)
+            }
+            LiquidGlassButton(
+              onClick = onDownloadLrc,
+              tint = MaterialTheme.colorScheme.primary,
+              modifier = Modifier.weight(1f),
+            ) {
+              Icon(Icons.Rounded.Download, null, tint = Color.White, modifier = Modifier.size(17.dp))
+              Text("下载 LRC 歌词", color = Color.White, style = MaterialTheme.typography.labelLarge)
+            }
           }
         }
       }

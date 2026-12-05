@@ -14,6 +14,10 @@ class AppPreferences(context: Context) {
     get() = prefs.getString("remote_url", "http://192.168.1.100:8088") ?: "http://192.168.1.100:8088"
     set(v) = prefs.edit().putString("remote_url", v.trim().trimEnd('/')).apply()
 
+  var musicSource: MusicSource
+    get() = MusicSource.fromSlug(prefs.getString("music_source", "qq"))
+    set(v) = prefs.edit().putString("music_source", v.slug).apply()
+
   var quality: QualityOption
     get() = QualityOption.fromSlug(prefs.getString("quality", "320"))
     set(v) = prefs.edit().putString("quality", v.slug).apply()
@@ -57,6 +61,11 @@ class AppPreferences(context: Context) {
   var autoExportMediaStore: Boolean
     get() = prefs.getBoolean("auto_export_music", false)
     set(v) = prefs.edit().putBoolean("auto_export_music", v).apply()
+
+  /** 导出音频到系统音乐目录时，默认是否一并导出同名的 .lrc 歌词文件 */
+  var exportWithLyrics: Boolean
+    get() = prefs.getBoolean("export_with_lyrics", true)
+    set(v) = prefs.edit().putBoolean("export_with_lyrics", v).apply()
 
   fun searchHistory(): List<String> {
     val raw = prefs.getString("search_history", "[]") ?: "[]"

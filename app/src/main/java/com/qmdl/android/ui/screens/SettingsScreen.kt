@@ -56,6 +56,7 @@ import coil.compose.AsyncImage
 import com.qmdl.android.backend.BackendStatus
 import com.qmdl.android.data.LiquidGlassMode
 import com.qmdl.android.data.MirrorOption
+import com.qmdl.android.data.MusicSource
 import com.qmdl.android.data.QualityOption
 import com.qmdl.android.data.ThemeMode
 import com.qmdl.android.ui.liquid.LiquidGlassButton
@@ -76,8 +77,10 @@ fun SettingsScreen(
   onStartLoginPolling: () -> Unit,
   onStopLoginPolling: () -> Unit,
   onSaveQrToGallery: () -> Unit,
-  onSaveCookie: (String) -> Unit,
-  onLogout: () -> Unit,
+  onVerifyAuth: (String) -> Unit = {},
+  onSaveCookie: (String, String) -> Unit,
+  onLogout: (String) -> Unit,
+  onSourceChange: (MusicSource) -> Unit = {},
   onQualityChange: (QualityOption) -> Unit,
   onMirrorChange: (MirrorOption) -> Unit,
   onPreviewOnlyChange: (Boolean) -> Unit,
@@ -87,6 +90,7 @@ fun SettingsScreen(
   onDownloadLyricsChange: (Boolean) -> Unit = {},
   onBridgeSave: (String) -> Unit,
   onAutoExportChange: (Boolean) -> Unit,
+  onExportWithLyricsChange: (Boolean) -> Unit = {},
   onThemeChange: (ThemeMode) -> Unit,
   onDynamicColorChange: (Boolean) -> Unit,
   onLiquidGlassModeChange: (LiquidGlassMode) -> Unit = {},
@@ -95,6 +99,7 @@ fun SettingsScreen(
   onRestartLocal: () -> Unit,
 ) {
   var cookieInput by remember { mutableStateOf("") }
+  var cookiePlatform by remember { mutableStateOf("qq") }
   var showCookieBox by remember { mutableStateOf(false) }
   var bridgeInput by remember(state.health?.bridge) { mutableStateOf(state.health?.bridge.orEmpty()) }
   var remoteInput by remember(state.remoteUrl) { mutableStateOf(state.remoteUrl) }
@@ -123,10 +128,12 @@ fun SettingsScreen(
       }
     }
 
-    // 1. Account & QR Login
+    // 1. Dual-Platform Account Center & Online Verification
     item {
       val auth = state.health?.auth
-      val loggedIn = auth?.loggedIn == true
+      val neAuth = state.health?.neteaseAuth
+      val qqLoggedIn = auth?.loggedIn == true
+      val neLoggedIn = neAuth?.loggedIn == true
       LiquidGlassCard(
         modifier = Modifier.fillMaxWidth(),
         cornerRadius = 26.dp,
@@ -135,40 +142,101 @@ fun SettingsScreen(
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
           SettingsSectionHeader(
             icon = Icons.Rounded.AccountCircle,
-            title = "QQ 音乐账号",
-            subtitle = if (loggedIn) "已登录 · ${auth?.uin.orEmpty()} (${auth?.source.orEmpty()})"
-            else "当前为匿名模式，登录绿钻账号可解锁更高音质",
+            title = "双平台账号中心",
+            subtitle = "QQ：${auth?.displayName ?: "匿名"}  ·  网易云：${neAuth?.displayName ?: "匿名"}",
           )
 
-          if (loggedIn) {
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-              LiquidGlassButton(
-                onClick = onLogout,
-                tint = MaterialTheme.colorScheme.error,
-                height = 40.dp,
-              ) {
-                Icon(Icons.Rounded.Logout, null, tint = Color.White, modifier = Modifier.size(17.dp))
-                Text("退出当前账号", color = Color.White, style = MaterialTheme.typography.labelLarge)
-              }
-            }
-          }
-
-          // Login Kind Chips + QR Controls
           Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
           ) {
-            LiquidGlassChip(
-              label = "QQ 音乐扫码",
-              selected = state.loginKind == "qqmusic",
-              onClick = { onSetLoginKind("qqmusic") },
-            )
-            LiquidGlassChip(
-              label = "微信扫码",
-              selected = state.loginKind == "wx",
-              onClick = { onSetLoginKind("wx") },
-            )
+            LiquidGlassButton(
+              onClick = { onVerifyAuth("all") },
+              enabled = !state.verifyingAuth,
+              height = 38.dp,
+              horizontalPadding = 12.dp,
+            ) {
+              if (state.verifyingAuth) {
+                LiquidGlassSpinner(size = 16.dp)
+              } else {
+                Icon(Icons.Rounded.Refresh, null, modifier = Modifier.size(16.dp))
+              }
+              Text(if (state.verifyingAuth) "校验中…" else "在线校验登录态", style = MaterialTheme.typography.labelMedium)
+            }
+            if (qqLoggedIn) {
+              LiquidGlassButton(
+                onClick = { onLogout("qq") },
+                tint = MaterialTheme.colorScheme.error,
+                height = 38.dp,
+                horizontalPadding = 10.dp,
+              ) {
+                Icon(Icons.Rounded.Logout, null, tint = Color.White, modifier = Modifier.size(15.dp))
+                Text("退 QQ", color = Color.White, style = MaterialTheme.typography.labelMedium)
+              }
+            }
+            if (neLoggedIn) {
+              LiquidGlassButton(
+                onClick = { onLogout("netease") },
+                tint = MaterialTheme.colorScheme.error,
+                height = 38.dp,
+                horizontalPadding = 10.dp,
+              ) {
+                Icon(Icons.Rounded.Logout, null, tint = Color.White, modifier = Modifier.size(15.dp))
+                Text("退网易", color = Color.White, style = MaterialTheme.typography.labelMedium)
+              }
+            }
+          }
+
+          if (!auth?.verifyMessage.isNullOrBlank() || !neAuth?.verifyMessage.isNullOrBlank()) {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+              if (!auth?.verifyMessage.isNullOrBlank()) {
+                Text(
+                  text = "QQ 校验：${auth?.verifyMessage}",
+                  style = MaterialTheme.typography.labelSmall,
+                  color = if (auth?.isInvalid == true) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+              }
+              if (!neAuth?.verifyMessage.isNullOrBlank()) {
+                Text(
+                  text = "网易校验：${neAuth?.verifyMessage}",
+                  style = MaterialTheme.typography.labelSmall,
+                  color = if (neAuth?.isInvalid == true) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+              }
+            }
+          }
+
+          // Login Kind Chips (QQ App / WX / QQ / Netease App)
+          LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            item {
+              LiquidGlassChip(
+                label = "QQ音乐 App",
+                selected = state.loginKind == "qqmusic",
+                onClick = { onSetLoginKind("qqmusic") },
+              )
+            }
+            item {
+              LiquidGlassChip(
+                label = "微信扫码",
+                selected = state.loginKind == "wx",
+                onClick = { onSetLoginKind("wx") },
+              )
+            }
+            item {
+              LiquidGlassChip(
+                label = "QQ 扫码",
+                selected = state.loginKind == "qq",
+                onClick = { onSetLoginKind("qq") },
+              )
+            }
+            item {
+              LiquidGlassChip(
+                label = "网易云 App",
+                selected = state.loginKind == "netease",
+                onClick = { onSetLoginKind("netease") },
+              )
+            }
           }
 
           Row(
@@ -263,10 +331,22 @@ fun SettingsScreen(
 
           AnimatedVisibility(visible = showCookieBox) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+              Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                LiquidGlassChip(
+                  label = "QQ 音乐",
+                  selected = cookiePlatform == "qq",
+                  onClick = { cookiePlatform = "qq" },
+                )
+                LiquidGlassChip(
+                  label = "网易云音乐",
+                  selected = cookiePlatform == "netease",
+                  onClick = { cookiePlatform = "netease" },
+                )
+              }
               LiquidGlassTextField(
                 value = cookieInput,
                 onValueChange = { cookieInput = it },
-                placeholder = "粘贴完整 Cookie 字符串（含 uin / qm_keyst）…",
+                placeholder = if (cookiePlatform == "netease") "粘贴网易云 Cookie（含 MUSIC_U=...）…" else "粘贴 QQ Cookie（含 uin / qm_keyst）…",
                 singleLine = false,
                 minLines = 3,
                 maxLines = 5,
@@ -276,7 +356,7 @@ fun SettingsScreen(
               LiquidGlassButton(
                 onClick = {
                   if (cookieInput.isNotBlank()) {
-                    onSaveCookie(cookieInput.trim())
+                    onSaveCookie(cookieInput.trim(), cookiePlatform)
                     cookieInput = ""
                   }
                 },
@@ -284,7 +364,7 @@ fun SettingsScreen(
                 tint = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.fillMaxWidth(),
               ) {
-                Text("保存并验证 Cookie", color = Color.White, style = MaterialTheme.typography.labelLarge)
+                Text("保存并在线校验 Cookie", color = Color.White, style = MaterialTheme.typography.labelLarge)
               }
             }
           }
@@ -305,6 +385,19 @@ fun SettingsScreen(
             title = "下载与音源策略",
             subtitle = "配置默认音质、第三方镜像回退与系统曲库自动导出",
           )
+
+          Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text("默认曲库来源", style = MaterialTheme.typography.labelLarge)
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+              items(MusicSource.entries) { src ->
+                LiquidGlassChip(
+                  label = src.label,
+                  selected = state.musicSource == src,
+                  onClick = { onSourceChange(src) },
+                )
+              }
+            }
+          }
 
           Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text("默认下载音质", style = MaterialTheme.typography.labelLarge)
@@ -337,6 +430,12 @@ fun SettingsScreen(
             subtitle = "下载完成后自动流式写入 Music/QMDL，系统播放器立即可见",
             checked = state.autoExportMediaStore,
             onCheckedChange = onAutoExportChange,
+          )
+          SettingsToggleRow(
+            title = "导出时默认一并导出 LRC 歌词",
+            subtitle = "手动或自动导出音频至 Music/QMDL 时，默认勾选并同步导出同名 .lrc 歌词文件",
+            checked = state.exportWithLyrics,
+            onCheckedChange = onExportWithLyricsChange,
           )
           SettingsToggleRow(
             title = "写入歌曲元数据与封面",

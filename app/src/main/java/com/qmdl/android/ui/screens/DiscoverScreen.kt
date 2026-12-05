@@ -61,6 +61,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.qmdl.android.backend.BackendStatus
+import com.qmdl.android.data.MusicSource
 import com.qmdl.android.data.QualityOption
 import com.qmdl.android.data.SongItem
 import com.qmdl.android.data.formatBytes
@@ -78,6 +79,7 @@ fun DiscoverScreen(
   onQueryChange: (String) -> Unit,
   onSearch: (String?, Int) -> Unit,
   onClearHistory: () -> Unit,
+  onSourceChange: (MusicSource) -> Unit = {},
   onQualityChange: (QualityOption) -> Unit,
   onToggleSelect: (String) -> Unit,
   onToggleSelectAll: () -> Unit,
@@ -87,6 +89,7 @@ fun DiscoverScreen(
   onPlayResolved: () -> Unit,
   onOpenAccount: () -> Unit,
   onViewLyrics: (SongItem) -> Unit = {},
+  onDownloadLyric: (SongItem) -> Unit = {},
 ) {
   val context = LocalContext.current
   val keyboard = LocalSoftwareKeyboardController.current
@@ -137,23 +140,28 @@ fun DiscoverScreen(
           }
         }
 
-        val auth = state.health?.auth
-        val accountLabel = if (auth?.loggedIn == true) {
-          auth.uin.ifBlank { "已登录" }
+        val isNetease = state.musicSource == MusicSource.NETEASE
+        val activeLoggedIn = if (isNetease) state.health?.neteaseAuth?.loggedIn == true else state.health?.auth?.loggedIn == true
+        val activeInvalid = if (isNetease) state.health?.neteaseAuth?.isInvalid == true else state.health?.auth?.isInvalid == true
+        val accountLabel = if (isNetease) {
+          state.health?.neteaseAuth?.displayName ?: "网易匿名"
         } else {
-          "匿名 · 登录"
+          state.health?.auth?.displayName ?: "QQ 匿名"
         }
         LiquidGlassChip(
           label = accountLabel,
-          selected = auth?.loggedIn == true,
+          selected = activeLoggedIn && !activeInvalid,
           onClick = onOpenAccount,
           leading = {
             Icon(
               Icons.Rounded.AccountCircle,
               contentDescription = null,
               modifier = Modifier.size(16.dp),
-              tint = if (auth?.loggedIn == true) MaterialTheme.colorScheme.primary
-              else MaterialTheme.colorScheme.onSurfaceVariant,
+              tint = when {
+                activeInvalid -> MaterialTheme.colorScheme.error
+                activeLoggedIn -> MaterialTheme.colorScheme.primary
+                else -> MaterialTheme.colorScheme.onSurfaceVariant
+              },
             )
           },
         )
@@ -171,7 +179,7 @@ fun DiscoverScreen(
           LiquidGlassTextField(
             value = state.query,
             onValueChange = onQueryChange,
-            placeholder = "搜索歌名、歌手，或粘贴 QQ 音乐链接…",
+            placeholder = if (state.musicSource == MusicSource.NETEASE) "搜索网易云歌名/歌手，或粘贴歌曲链接…" else "搜索 QQ 歌名/歌手，或粘贴歌曲链接…",
             modifier = Modifier.weight(1f),
             leading = {
               Icon(
@@ -233,8 +241,15 @@ fun DiscoverScreen(
           }
         }
 
-        // Quality Selector Chips
+        // Music Source + Quality Selector Chips
         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+          items(MusicSource.entries) { src ->
+            LiquidGlassChip(
+              label = src.label,
+              selected = state.musicSource == src,
+              onClick = { onSourceChange(src) },
+            )
+          }
           items(QualityOption.entries) { opt ->
             LiquidGlassChip(
               label = opt.label,
@@ -589,7 +604,7 @@ fun DiscoverScreen(
             )
             Text("搜索曲库或粘贴歌曲链接", style = MaterialTheme.typography.titleMedium)
             Text(
-              "支持按歌名、歌手检索，或直接粘贴 QQ 音乐分享链接一键加入下载队列。点击卡片可多选批量下载。",
+              "支持 QQ 音乐与网易云双曲库检索，或直接粘贴歌曲链接自动识别平台入队。点击歌词图标可预览或手动下载 LRC 歌词。",
               style = MaterialTheme.typography.bodySmall,
               color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -609,6 +624,9 @@ fun DiscoverScreen(
         onDownloadOne(state.resolvingSong)
         onDismissResolve()
       },
+      onDownloadLyric = {
+        onDownloadLyric(state.resolvingSong)
+      },
     )
   }
 }
@@ -620,6 +638,7 @@ private fun ResolveSongSheet(
   onDismiss: () -> Unit,
   onPlay: () -> Unit,
   onDownload: () -> Unit,
+  onDownloadLyric: () -> Unit = {},
 ) {
   val song = state.resolvingSong ?: return
   val context = LocalContext.current
@@ -723,18 +742,30 @@ private fun ResolveSongSheet(
             }
           }
 
-          LiquidGlassButton(
-            onClick = {
-              val cm = context.getSystemService(ClipboardManager::class.java)
-              if (cm != null) {
-                cm.setPrimaryClip(ClipData.newPlainText("qmdl_url", res.url))
-                Toast.makeText(context, "直链已复制到剪贴板", Toast.LENGTH_SHORT).show()
-              }
-            },
+          Row(
             modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
           ) {
-            Icon(Icons.Rounded.ContentCopy, null, modifier = Modifier.size(17.dp))
-            Text("复制音频直链", style = MaterialTheme.typography.labelLarge)
+            LiquidGlassButton(
+              onClick = {
+                val cm = context.getSystemService(ClipboardManager::class.java)
+                if (cm != null) {
+                  cm.setPrimaryClip(ClipData.newPlainText("qmdl_url", res.url))
+                  Toast.makeText(context, "直链已复制到剪贴板", Toast.LENGTH_SHORT).show()
+                }
+              },
+              modifier = Modifier.weight(1f),
+            ) {
+              Icon(Icons.Rounded.ContentCopy, null, modifier = Modifier.size(17.dp))
+              Text("复制直链", style = MaterialTheme.typography.labelLarge)
+            }
+            LiquidGlassButton(
+              onClick = onDownloadLyric,
+              modifier = Modifier.weight(1f),
+            ) {
+              Icon(Icons.Rounded.Lyrics, null, modifier = Modifier.size(17.dp))
+              Text("下载 LRC 歌词", style = MaterialTheme.typography.labelLarge)
+            }
           }
         }
       }

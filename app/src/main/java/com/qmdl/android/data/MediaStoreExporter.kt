@@ -14,12 +14,22 @@ import java.io.InputStream
 
 object MediaStoreExporter {
 
-  private fun sanitizeFileName(raw: String): String {
+  private fun sanitizeFileName(raw: String, fallbackExt: String = "mp3"): String {
     val cleaned = raw
       .replace(Regex("[\\\\/:*?\"<>|\\p{Cntrl}]"), "_")
       .trim()
       .trim('.')
-    return cleaned.ifEmpty { "qmdl_track_${System.currentTimeMillis()}.mp3" }
+    return cleaned.ifEmpty { "qmdl_track_${System.currentTimeMillis()}.$fallbackExt" }
+  }
+
+  fun lrcFileNameFor(audioOrBaseName: String): String {
+    val safe = sanitizeFileName(audioOrBaseName, "lrc")
+    return if (safe.endsWith(".lrc", ignoreCase = true)) {
+      safe
+    } else {
+      val base = safe.substringBeforeLast('.', safe).ifBlank { safe }
+      "$base.lrc"
+    }
   }
 
   private fun mimeTypeFor(fileName: String): String =
@@ -80,6 +90,75 @@ object MediaStoreExporter {
     }
   }
 
+  /**
+   * Exports a `.lrc` synced lyric file to `Music/QMDL/` right next to the exported audio file.
+   * On OEM ROMs that restrict non-audio MediaStore.Files writes inside DIRECTORY_MUSIC,
+   * gracefully falls back to `Download/QMDL/` so export always succeeds.
+   */
+  suspend fun exportLyricText(
+    context: Context,
+    audioOrLrcName: String,
+    lrcText: String,
+  ): String = withContext(Dispatchers.IO) {
+    val safeName = lrcFileNameFor(audioOrLrcName)
+    val bytes = (if (lrcText.endsWith('\n')) lrcText else "$lrcText\n").toByteArray(Charsets.UTF_8)
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+      val resolver = context.contentResolver
+      // Prefer Music/QMDL so players auto-discover the companion .lrc next to the audio file
+      val musicResult = runCatching {
+        val values = ContentValues().apply {
+          put(MediaStore.MediaColumns.DISPLAY_NAME, safeName)
+          put(MediaStore.MediaColumns.MIME_TYPE, "application/octet-stream")
+          put(MediaStore.MediaColumns.RELATIVE_PATH, "${Environment.DIRECTORY_MUSIC}/QMDL")
+          put(MediaStore.MediaColumns.IS_PENDING, 1)
+        }
+        val uri = resolver.insert(MediaStore.Files.getContentUri("external"), values)
+          ?: throw IOException("MediaStore.Files 拒绝写入 Music/QMDL")
+        try {
+          resolver.openOutputStream(uri)?.use { it.write(bytes) }
+            ?: throw IOException("无法打开歌词输出流")
+          values.clear()
+          values.put(MediaStore.MediaColumns.IS_PENDING, 0)
+          resolver.update(uri, values, null, null)
+        } catch (e: Exception) {
+          runCatching { resolver.delete(uri, null, null) }
+          throw e
+        }
+        "Music/QMDL/$safeName"
+      }
+      if (musicResult.isSuccess) return@withContext musicResult.getOrThrow()
+
+      // Fallback to Download/QMDL if the ROM enforces strict audio-only in DIRECTORY_MUSIC
+      val dlValues = ContentValues().apply {
+        put(MediaStore.Downloads.DISPLAY_NAME, safeName)
+        put(MediaStore.Downloads.MIME_TYPE, "text/plain")
+        put(MediaStore.Downloads.RELATIVE_PATH, "${Environment.DIRECTORY_DOWNLOADS}/QMDL")
+        put(MediaStore.Downloads.IS_PENDING, 1)
+      }
+      val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, dlValues)
+        ?: throw IOException("无法写入系统下载目录")
+      try {
+        resolver.openOutputStream(uri)?.use { it.write(bytes) }
+          ?: throw IOException("无法打开歌词输出流")
+        dlValues.clear()
+        dlValues.put(MediaStore.Downloads.IS_PENDING, 0)
+        resolver.update(uri, dlValues, null, null)
+      } catch (e: Exception) {
+        runCatching { resolver.delete(uri, null, null) }
+        throw e
+      }
+      "Download/QMDL/$safeName"
+    } else {
+      @Suppress("DEPRECATION")
+      val base = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MUSIC)
+      val dir = File(base, "QMDL").apply { mkdirs() }
+      val target = File(dir, safeName)
+      target.writeBytes(bytes)
+      MediaScannerConnection.scanFile(context, arrayOf(target.absolutePath), arrayOf("text/plain"), null)
+      target.absolutePath
+    }
+  }
+
   suspend fun exportAudioBytes(
     context: Context,
     fileName: String,
@@ -91,7 +170,7 @@ object MediaStoreExporter {
     bytes: ByteArray,
     label: String = "qmdl_login_qr",
   ): String = withContext(Dispatchers.IO) {
-    val fileName = sanitizeFileName("${label}_${System.currentTimeMillis()}.png")
+    val fileName = sanitizeFileName("${label}_${System.currentTimeMillis()}.png", "png")
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
       val values = ContentValues().apply {
         put(MediaStore.Images.Media.DISPLAY_NAME, fileName)

@@ -182,6 +182,7 @@ private fun QmdlRoot(
             onQueryChange = vm::setQuery,
             onSearch = vm::search,
             onClearHistory = vm::clearHistory,
+            onSourceChange = vm::setMusicSource,
             onQualityChange = vm::setQuality,
             onToggleSelect = vm::toggleSelect,
             onToggleSelectAll = vm::toggleSelectAll,
@@ -191,6 +192,7 @@ private fun QmdlRoot(
             onPlayResolved = { ui.resolveResult?.let(vm::playResolved) },
             onOpenAccount = { currentTab = 3 },
             onViewLyrics = vm::openSongLyrics,
+            onDownloadLyric = vm::downloadSongLyric,
           )
           1 -> QueueScreen(
             state = ui,
@@ -209,6 +211,7 @@ private fun QmdlRoot(
             onRefresh = vm::refreshLibrary,
             onPlayAt = vm::playLibrary,
             onExport = vm::exportLibraryFileToMusic,
+            onExportLyricOnly = vm::exportLibraryLyricOnly,
             onDelete = vm::deleteLibraryFile,
             onViewLyrics = vm::openLibraryLyrics,
           )
@@ -220,8 +223,10 @@ private fun QmdlRoot(
             onStartLoginPolling = vm::startLoginPolling,
             onStopLoginPolling = vm::stopLoginPolling,
             onSaveQrToGallery = vm::saveQrImageToGallery,
+            onVerifyAuth = vm::verifyAuthOnline,
             onSaveCookie = vm::saveCookie,
             onLogout = vm::logout,
+            onSourceChange = vm::setMusicSource,
             onQualityChange = vm::setQuality,
             onMirrorChange = vm::setMirror,
             onPreviewOnlyChange = vm::setPreviewOnly,
@@ -231,6 +236,7 @@ private fun QmdlRoot(
             onDownloadLyricsChange = vm::setDownloadLyrics,
             onBridgeSave = vm::setBridgeUrl,
             onAutoExportChange = vm::setAutoExportMediaStore,
+            onExportWithLyricsChange = vm::setExportWithLyrics,
             onThemeChange = vm::setThemeMode,
             onDynamicColorChange = vm::setDynamicColor,
             onLiquidGlassModeChange = vm::setLiquidGlassMode,
@@ -375,6 +381,7 @@ private fun QmdlRoot(
         loading = ui.lyricSheetLoading,
         error = ui.lyricSheetError,
         onDismiss = vm::dismissLyricSheet,
+        onDownloadLrc = vm::downloadCurrentLyricSheet,
       )
     }
   }

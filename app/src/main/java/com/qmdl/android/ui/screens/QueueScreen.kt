@@ -27,7 +27,9 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Terminal
+import androidx.compose.foundation.clickable
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -68,11 +70,13 @@ fun QueueScreen(
   onRetryAllFailed: () -> Unit,
   onDelete: (Long) -> Unit,
   onPlay: (JobItem) -> Unit,
-  onExport: (JobItem) -> Unit,
+  onExport: (JobItem, Boolean) -> Unit,
   onClearFinished: () -> Unit,
   onViewLyrics: (JobItem) -> Unit = {},
 ) {
   var logsJob by remember { mutableStateOf<JobItem?>(null) }
+  var pendingExportJob by remember { mutableStateOf<JobItem?>(null) }
+  var exportIncludeLrc by remember(state.exportWithLyrics) { mutableStateOf(state.exportWithLyrics) }
 
   val activeCount = remember(state.jobs) { state.jobs.count { it.isActive } }
   val doneCount = remember(state.jobs) { state.jobs.count { it.status == "done" } }
@@ -234,12 +238,64 @@ fun QueueScreen(
           onRetry = { onRetry(job.id) },
           onDelete = { onDelete(job.id) },
           onPlay = { onPlay(job) },
-          onExport = { onExport(job) },
+          onExport = {
+            exportIncludeLrc = state.exportWithLyrics
+            pendingExportJob = job
+          },
           onShowLogs = { logsJob = job },
           onViewLyrics = { onViewLyrics(job) },
         )
       }
     }
+  }
+
+  pendingExportJob?.let { job ->
+    AlertDialog(
+      onDismissRequest = { pendingExportJob = null },
+      title = { Text("导出到系统音乐目录") },
+      text = {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+          Text(
+            text = "将「${job.name}」(${job.qualityLabel}) 导出至 Music/QMDL/",
+            style = MaterialTheme.typography.bodyMedium,
+          )
+          Row(
+            modifier = Modifier
+              .fillMaxWidth()
+              .clip(RoundedCornerShape(12.dp))
+              .clickable { exportIncludeLrc = !exportIncludeLrc }
+              .padding(vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+          ) {
+            Checkbox(
+              checked = exportIncludeLrc,
+              onCheckedChange = { exportIncludeLrc = it },
+            )
+            Column(modifier = Modifier.weight(1f)) {
+              Text("一并导出 LRC 歌词 (.lrc)", style = MaterialTheme.typography.bodyMedium)
+              Text(
+                text = if (job.lyricFileName != null) "已生成 ${job.lyricLines} 行逐行歌词，将一同导出"
+                else "勾选后将自动尝试在线拉取并导出同目录 .lrc",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+              )
+            }
+          }
+        }
+      },
+      confirmButton = {
+        TextButton(
+          onClick = {
+            onExport(job, exportIncludeLrc)
+            pendingExportJob = null
+          },
+        ) { Text("确认导出") }
+      },
+      dismissButton = {
+        TextButton(onClick = { pendingExportJob = null }) { Text("取消") }
+      },
+    )
   }
 
   logsJob?.let { job ->

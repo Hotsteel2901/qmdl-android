@@ -1,5 +1,18 @@
 package com.qmdl.android.data
 
+enum class MusicSource(val slug: String, val label: String, val shortLabel: String) {
+  QQ("qq", "QQ 音乐", "QQ"),
+  NETEASE("netease", "网易云音乐", "网易");
+
+  companion object {
+    fun fromSlug(slug: String?): MusicSource =
+      when (slug?.trim()?.lowercase()) {
+        "netease", "163", "wy", "wangyi" -> NETEASE
+        else -> QQ
+      }
+  }
+}
+
 enum class QualityOption(val slug: String, val label: String, val shortLabel: String) {
   MP3_128("128", "128k MP3", "128k"),
   MP3_320("320", "320k MP3", "320k"),
@@ -50,8 +63,48 @@ data class AuthInfo(
   val loggedIn: Boolean = false,
   val uin: String = "",
   val source: String = "匿名",
+  val verifyStatus: String = "anonymous",
+  val nick: String = "",
+  val vipType: Int = 0,
+  val vipLabel: String = "",
+  val verifyMessage: String = "",
   val error: String? = null,
-)
+) {
+  val isInvalid: Boolean get() = loggedIn && verifyStatus == "invalid"
+  val displayName: String
+    get() = when {
+      !loggedIn -> "QQ 匿名"
+      isInvalid -> "QQ 票据失效"
+      nick.isNotBlank() && vipLabel.isNotBlank() -> "$nick · $vipLabel"
+      nick.isNotBlank() -> nick
+      vipLabel.isNotBlank() -> "QQ · $vipLabel"
+      uin.isNotBlank() -> "QQ · $uin"
+      else -> "QQ 已登录"
+    }
+}
+
+data class NeteaseAuthInfo(
+  val loggedIn: Boolean = false,
+  val source: String = "匿名",
+  val verifyStatus: String = "anonymous",
+  val uid: Long = 0L,
+  val nickname: String = "",
+  val vipType: Int = 0,
+  val vipLabel: String = "",
+  val verifyMessage: String = "",
+  val error: String? = null,
+) {
+  val isInvalid: Boolean get() = loggedIn && verifyStatus == "invalid"
+  val displayName: String
+    get() = when {
+      !loggedIn -> "网易匿名"
+      isInvalid -> "网易票据失效"
+      nickname.isNotBlank() && vipLabel.isNotBlank() -> "$nickname · $vipLabel"
+      nickname.isNotBlank() -> nickname
+      vipLabel.isNotBlank() -> "网易 · $vipLabel"
+      else -> "网易已登录"
+    }
+}
 
 data class HealthInfo(
   val version: String = "",
@@ -59,7 +112,11 @@ data class HealthInfo(
   val anon: Boolean = false,
   val loginAvailable: Boolean = true,
   val loginBlockedReason: String? = null,
+  val neteaseLoginAvailable: Boolean = true,
+  val neteaseLoginBlockedReason: String? = null,
   val auth: AuthInfo = AuthInfo(),
+  val neteaseAuth: NeteaseAuthInfo = NeteaseAuthInfo(),
+  val defaultSource: String = "qq",
   val outDir: String = "",
   val bridge: String? = null,
   val defaultQuality: String = "320",
@@ -71,6 +128,7 @@ data class HealthInfo(
 )
 
 data class SongItem(
+  val platform: String = "qq",
   val mid: String,
   val mediaMid: String,
   val name: String,
@@ -90,7 +148,12 @@ data class SongItem(
   val size320: Long,
   val sizeFlac: Long,
   val qualityFlags: String,
+  val fee: Int = 0,
+  val playable: Boolean = true,
+  val maxLevel: String = "",
 ) {
+  val isNetease: Boolean get() = platform.equals("netease", ignoreCase = true)
+
   val bestBadge: String
     get() = when {
       sizeFlac > 0 || qualityFlags.contains("FLAC") -> "FLAC"
@@ -111,6 +174,7 @@ data class SongItem(
 }
 
 data class SearchResponse(
+  val platform: String = "qq",
   val songs: List<SongItem>,
   val page: Int,
   val limit: Int,
@@ -126,6 +190,7 @@ data class LyricLine(
 
 data class LyricData(
   val mid: String = "",
+  val platform: String = "qq",
   val hasLyric: Boolean = false,
   val hasTrans: Boolean = false,
   val lineCount: Int = 0,
@@ -133,8 +198,16 @@ data class LyricData(
   val lines: List<LyricLine> = emptyList(),
 )
 
+data class SavedLyricResult(
+  val fileName: String,
+  val path: String,
+  val lineCount: Int,
+  val hasTrans: Boolean,
+)
+
 data class JobItem(
   val id: Long,
+  val platform: String = "qq",
   val mid: String,
   val name: String,
   val artist: String,
@@ -162,6 +235,8 @@ data class JobItem(
   val messages: List<String>,
   val elapsed: Double,
 ) {
+  val isNetease: Boolean get() = platform.equals("netease", ignoreCase = true)
+
   val isActive: Boolean
     get() = status in setOf("queued", "resolving", "downloading", "verifying")
 
@@ -229,6 +304,7 @@ data class LibraryResponse(
 )
 
 data class ResolveResult(
+  val platform: String = "qq",
   val song: SongItem,
   val quality: String,
   val qualityLabel: String,
@@ -263,22 +339,30 @@ fun formatBytes(bytes: Long): String {
     value /= 1024.0
     idx++
   }
-  val fmt = when {
-    value >= 100 -> "%.0f"
-    value >= 10 -> "%.1f"
-    else -> "%.2f"
+  return when {
+    value >= 100.0 -> String.format("%.0f %s", value, units[idx])
+    value >= 10.0 -> String.format("%.1f %s", value, units[idx])
+    else -> String.format("%.2f %s", value, units[idx])
   }
-  return "${fmt.format(value)} ${units[idx]}"
+}
+
+fun formatDuration(ms: Long): String {
+  if (ms <= 0L) return "0:00"
+  val totalSec = ms / 1000L
+  val min = totalSec / 60L
+  val sec = totalSec % 60L
+  return String.format("%d:%02d", min, sec)
 }
 
 fun formatSpeed(bytesPerSec: Double): String {
-  if (!bytesPerSec.isFinite() || bytesPerSec <= 0.0) return ""
+  if (bytesPerSec <= 1.0) return ""
   return "${formatBytes(bytesPerSec.toLong())}/s"
 }
 
 fun formatMillis(ms: Long): String {
-  val totalSec = (ms.coerceAtLeast(0L) / 1000L)
-  val min = totalSec / 60
-  val sec = totalSec % 60
-  return "%d:%02d".format(min, sec)
+  if (ms <= 0L) return "0:00"
+  val sec = ms / 1000L
+  val m = sec / 60L
+  val s = sec % 60L
+  return String.format("%d:%02d", m, s)
 }
