@@ -208,31 +208,35 @@ fun SettingsScreen(
           }
 
           // Login Kind Chips (QQ App / WX / QQ / Netease App)
-          LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+          LazyRow(
+            modifier = Modifier.fillMaxWidth(),
+            contentPadding = PaddingValues(horizontal = 2.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+          ) {
             item {
               LiquidGlassChip(
-                label = "QQ音乐 App",
+                label = "QQ音乐",
                 selected = state.loginKind == "qqmusic",
                 onClick = { onSetLoginKind("qqmusic") },
               )
             }
             item {
               LiquidGlassChip(
-                label = "微信扫码",
+                label = "微信",
                 selected = state.loginKind == "wx",
                 onClick = { onSetLoginKind("wx") },
               )
             }
             item {
               LiquidGlassChip(
-                label = "QQ 扫码",
+                label = "QQ",
                 selected = state.loginKind == "qq",
                 onClick = { onSetLoginKind("qq") },
               )
             }
             item {
               LiquidGlassChip(
-                label = "网易云 App",
+                label = "网易云",
                 selected = state.loginKind == "netease",
                 onClick = { onSetLoginKind("netease") },
               )
